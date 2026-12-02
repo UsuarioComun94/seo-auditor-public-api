@@ -158,3 +158,32 @@ def test_portfolio_widget_frame_policy():
         blocked=c.post('/api/v1/audit',json={'url':ROOT},headers={'sec-fetch-site':'cross-site'})
         assert blocked.status_code==403
         assert 'access-control-allow-origin' not in blocked.headers
+
+
+@pytest.mark.parametrize('origin',['null','https://sites.google.com','https://a-b.script.googleusercontent.com','https://seo-auditor-portfolio-demo.onrender.com'])
+def test_portfolio_direct_cors(origin):
+    with client(True) as c:
+        h=c.get('/healthz',headers={'Origin':origin})
+        assert h.status_code==200 and h.headers['access-control-allow-origin']==origin
+        pre=c.options('/api/v1/audit',headers={'Origin':origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'})
+        assert pre.status_code==204 and pre.headers['access-control-allow-origin']==origin
+        r=c.post('/api/v1/audit',json={'url':ROOT},headers={'Origin':origin,'Sec-Fetch-Site':'cross-site'})
+        assert r.status_code==200 and r.headers['access-control-allow-origin']==origin
+        assert 'access-control-allow-credentials' not in r.headers
+        err=c.post('/api/v1/audit',json={'url':'http://127.0.0.1'},headers={'Origin':origin,'Sec-Fetch-Site':'cross-site'})
+        assert err.status_code==422 and err.headers['access-control-allow-origin']==origin
+        assert 'access-control-allow-origin' not in c.get('/',headers={'Origin':origin}).headers
+
+@pytest.mark.parametrize('origin',['https://evil.example','https://sites.google.com.evil.example','https://foo.googleusercontent.com.evil.example','https://foo.googleusercontent.com:1234'])
+def test_portfolio_denied_cors(origin):
+    with client(True) as c:
+        pre=c.options('/api/v1/audit',headers={'Origin':origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'})
+        assert pre.status_code==403 and 'access-control-allow-origin' not in pre.headers
+        r=c.post('/api/v1/audit',json={'url':ROOT},headers={'Origin':origin,'Sec-Fetch-Site':'cross-site'})
+        assert r.status_code==403 and 'access-control-allow-origin' not in r.headers
+
+def test_portfolio_preflight_scope():
+    with client(True) as c:
+        for method,headers in [('DELETE','content-type'),('POST','authorization')]:
+            r=c.options('/api/v1/audit',headers={'Origin':'null','Access-Control-Request-Method':method,'Access-Control-Request-Headers':headers})
+            assert r.status_code==403 and 'access-control-allow-origin' not in r.headers

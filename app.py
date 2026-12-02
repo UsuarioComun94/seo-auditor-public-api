@@ -4,11 +4,12 @@ from collections import deque
 from contextlib import asynccontextmanager
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import time
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse,FileResponse
+from fastapi.responses import JSONResponse,FileResponse,Response
 from fastapi.staticfiles import StaticFiles
 from crawl import collect
 from install_engine import LOCK,verify_engine
@@ -18,6 +19,13 @@ from urllib.parse import urlsplit
 BASE=Path(__file__).resolve().parent
 TIME_BUDGET=30
 BODY_LIMIT=4096
+PORTFOLIO_CORS_PATHS={'/healthz':'GET','/api/v1/audit':'POST'}
+
+
+def portfolio_origin_allowed(origin):
+    # Google Sites embeds may have an opaque origin, as do local HTML files.
+    # These public endpoints accept no credentials and retain all audit limits.
+    return bool(origin and (origin in ('null','https://sites.google.com','https://seo-auditor-portfolio-demo.onrender.com') or re.fullmatch(r'https://(?:[a-z0-9-]+\.)+googleusercontent\.com',origin)))
 
 class Limiter:
     def __init__(self):self.by_client={};self.global_times=deque();self.active=set();self.host_next={}
@@ -62,7 +70,22 @@ def create_app(*,crawler=collect,engine=execute_engine,check_engine=True,public_
     api.mount('/static',StaticFiles(directory=BASE/'static'),name='static')
     @api.middleware('http')
     async def headers(request,call_next):
-        response=await call_next(request)
+        origin=request.headers.get('origin')
+        cors_method=PORTFOLIO_CORS_PATHS.get(request.url.path)
+        allowed=bool(cors_method and portfolio_origin_allowed(origin))
+        if cors_method and request.method=='OPTIONS' and request.headers.get('access-control-request-method'):
+            requested_headers={h.strip().lower() for h in request.headers.get('access-control-request-headers','').split(',') if h.strip()}
+            if allowed and request.headers['access-control-request-method']==cors_method and requested_headers <= {'content-type'}:
+                response=Response(status_code=204,headers={'Access-Control-Allow-Methods':cors_method,'Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'600'})
+            else:
+                response=JSONResponse({'error':{'code':'cors_denied','message':'Origen o solicitud no permitidos.'}},status_code=403)
+                allowed=False
+        else:
+            response=await call_next(request)
+        if cors_method:
+            response.headers['Vary']='Origin'
+        if allowed:
+            response.headers['Access-Control-Allow-Origin']=origin
         response.headers['Cache-Control']='no-store'
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='no-referrer'
@@ -81,9 +104,9 @@ def create_app(*,crawler=collect,engine=execute_engine,check_engine=True,public_
     @api.post('/api/v1/audit')
     async def audit(request:Request):
         if request.headers.get('content-type','').split(';')[0].strip().lower()!='application/json':raise AuditError('content_type','Se requiere application/json.',415)
-        # No se habilita CORS: usar el widget de origen propio dentro de un iframe.
+        # Permit only the credential-free portfolio contexts for browser cross-site requests.
         fetch_site=request.headers.get('sec-fetch-site')
-        if fetch_site=='cross-site':raise AuditError('cross_site','Usá el formulario de la demostración.',403)
+        if fetch_site=='cross-site' and not portfolio_origin_allowed(request.headers.get('origin')):raise AuditError('cross_site','Usá el formulario de la demostración.',403)
         data=bytearray()
         async for chunk in request.stream():
             data.extend(chunk)
