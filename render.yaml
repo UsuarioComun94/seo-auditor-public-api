@@ -10,4 +10,4 @@ services:
       - key: PYTHON_VERSION
         value: 3.13.5
       - key: PUBLIC_AUDIT_ENABLED
-        value: '0'
+        value: '1'
