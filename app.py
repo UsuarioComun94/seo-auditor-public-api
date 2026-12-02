@@ -66,7 +66,11 @@ def create_app(*,crawler=collect,engine=execute_engine,check_engine=True,public_
         response.headers['Cache-Control']='no-store'
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='no-referrer'
-        response.headers['Content-Security-Policy']="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://sites.google.com https://*.googleusercontent.com https://*.google.com"
+        policy="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'"
+        # Only the public, credential-free portfolio widget is intentionally embeddable.
+        if request.url.path!='/static/portfolio-widget.html':
+            policy+="; frame-ancestors 'self' https://sites.google.com https://*.googleusercontent.com https://*.google.com"
+        response.headers['Content-Security-Policy']=policy
         return response
     @api.exception_handler(AuditError)
     async def audit_error(_,exc):return JSONResponse({'error':{'code':exc.code,'message':exc.message}},status_code=exc.status,headers={'Retry-After':'60'} if exc.status==429 else {})

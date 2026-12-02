@@ -143,3 +143,18 @@ def test_robots_unreliable_or_bom_blocked(response):
     with pytest.raises(AuditError) as e:asyncio.run(collect(ROOT,LimitedFetcher(ROOT,transport=transport,delay=0)))
     assert e.value.code in ('robots_unavailable','robots_blocked')
     assert not any(u==ROOT for u in calls)
+
+
+def test_portfolio_widget_frame_policy():
+    with client(True) as c:
+        widget=c.get('/static/portfolio-widget.html')
+        assert widget.status_code==200
+        policy=widget.headers['content-security-policy']
+        assert 'frame-ancestors' not in policy
+        for directive in ("default-src 'none'", "script-src 'self'", "connect-src 'self'", "form-action 'self'"):
+            assert directive in policy
+        for path in ('/','/healthz','/static/index.html'):
+            assert 'frame-ancestors' in c.get(path).headers['content-security-policy']
+        blocked=c.post('/api/v1/audit',json={'url':ROOT},headers={'sec-fetch-site':'cross-site'})
+        assert blocked.status_code==403
+        assert 'access-control-allow-origin' not in blocked.headers
