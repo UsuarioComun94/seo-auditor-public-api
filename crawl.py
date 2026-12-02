@@ -116,9 +116,14 @@ async def collect(root,fetcher=None):
                 if not current or origin(current)!=origin(root):raise AuditError('robots_redirect','Redirección de robots.txt fuera del origen; rastreo omitido.')
                 continue
             if res.status in (404,410):break
-            if res.status!=200 or 'html' in res.headers.get('content-type','').lower() or res.text.lstrip().lower().startswith(('<!doctype','<html')):
+            mime=res.headers.get('content-type','').split(';',1)[0].strip().lower()
+            if res.status!=200 or mime!='text/plain':
                 raise AuditError('robots_unavailable','robots.txt no permite una comprobación fiable; rastreo omitido.')
-            policy=Robots(res.text);robots.append(policy);fetcher.delay=max(fetcher.delay,policy.delay);break
+            try:robot_text=res.body.decode('utf-8-sig')
+            except UnicodeError:raise AuditError('robots_unavailable','robots.txt no tiene codificación UTF-8 válida; rastreo omitido.') from None
+            if robot_text.lstrip().lower().startswith(('<!doctype','<html')):
+                raise AuditError('robots_unavailable','robots.txt no permite una comprobación fiable; rastreo omitido.')
+            policy=Robots(robot_text);robots.append(policy);fetcher.delay=max(fetcher.delay,policy.delay);break
         else:raise AuditError('robots_redirect','Demasiadas redirecciones de robots.txt; rastreo omitido.')
     def permitted(u):return all(r.allows(u) for r in robots)
     if not permitted(root):raise AuditError('robots_blocked','robots.txt impide rastrear la URL indicada.',403)

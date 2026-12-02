@@ -135,3 +135,11 @@ def test_pinned_http(monkeypatch,wire,expected):
         assert e.value.code==expected
     assert observed['dns']==('example.com',443) and observed['connect'][0]=='8.8.8.8' and observed['connect'][2]['server_hostname']=='example.com'
     assert b'Host: example.com' in observed['request'] and observed['closed']
+
+
+@pytest.mark.parametrize('response',[Response(200,{'content-type':'application/octet-stream'},b''),Response(200,{'content-type':'text/plain'},b'\xff'),Response(200,{'content-type':'text/plain'},b'\xef\xbb\xbfUser-agent: *\nDisallow: /')])
+def test_robots_unreliable_or_bom_blocked(response):
+    transport,calls=fake_site({BASE+'/robots.txt':response})
+    with pytest.raises(AuditError) as e:asyncio.run(collect(ROOT,LimitedFetcher(ROOT,transport=transport,delay=0)))
+    assert e.value.code in ('robots_unavailable','robots_blocked')
+    assert not any(u==ROOT for u in calls)
