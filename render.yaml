@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: seo-auditor-portfolio-demo
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python install_engine.py && python smoke_engine.py
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT --workers 1 --no-proxy-headers --no-access-log --limit-concurrency 12 --timeout-keep-alive 5
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: PUBLIC_AUDIT_ENABLED
+        value: '0'

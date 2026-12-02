@@ -1,0 +1,5 @@
+fastapi==0.128.2
+uvicorn==0.48.0
+h11==0.16.0
+PyYAML==6.0.3
+defusedxml==0.7.1
